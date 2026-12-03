@@ -20,7 +20,7 @@ function renderTrends() {
   $("t-eyebrow").textContent = `Last ${RANGE_DAYS[trends.range]} days`;
   const nutrient = NUTRIENTS.find((n) => n.key === trends.key);
   const series = dailySeries(trends.meals, trends.start, trends.today, trends.key);
-  const { average, days } = averageOf(series, trends.today);
+  const { average, days } = averageOf(series, trends.today, nutrition.skipped); // nutrition-view.js
   renderTrendChart(series, nutrient, average);
   renderTrendNote(series, nutrient, average, days);
   renderTrendKpi(nutrient, average, days);
@@ -32,6 +32,7 @@ function renderTrendNote(series, nutrient, average, days) {
   if (average !== null) parts.push(`Dashed line: average of ${plural(days, "complete day")}.`);
   if (series.some((p) => p.date === trends.today && p.value !== null)) parts.push("Faded bar: today, still in progress.");
   if (series.some((p) => p.partial)) parts.push(`Orange: some meals that day didn't record ${nutrient.label.toLowerCase()}.`);
+  if (series.some((p) => p.value !== null && nutrition.skipped.has(p.date))) parts.push("Grey: food missing that day, left out of the average.");
   $("trend-note").textContent = parts.join(" ");
   $("trend-note").hidden = parts.length === 0;
 }
@@ -69,7 +70,8 @@ function renderTrendChart(series, nutrient, average) {
   const accent = cssVar("--accent"); // #rrggbb, so alpha suffixes can be appended
   const warn = cssVar("--warn");
   const muted = cssVar("--muted");
-  const colorFor = (p) => (p.partial ? warn + "99" : p.date === trends.today ? accent + "55" : accent + "cc");
+  const colorFor = (p) => (nutrition.skipped.has(p.date) ? muted + "66" : p.partial ? warn + "99" :
+    p.date === trends.today ? accent + "55" : accent + "cc");
   const unitText = (v) => `${formatAmount(v, nutrient.decimals)} ${nutrient.unit}`;
 
   // Only days with a value get a bar. A null "bar" can still be the nearest point to your
@@ -145,6 +147,7 @@ function renderTrendChart(series, nutrient, average) {
             label: (item) => `${nutrient.label}: ${unitText(item.parsed.y)}`,
             afterLabel: (item) => {
               const p = item.raw.point;
+              if (nutrition.skipped.has(p.date)) return "Some food not logged, so this day is left out of the average.";
               if (p.partial) return "Some meals didn't record this, so the real total is higher.";
               if (p.date === trends.today) return "Today (still in progress)";
               return "";

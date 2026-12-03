@@ -3,7 +3,8 @@
 // That works because nothing here runs until app.js calls setupNutrition() during startup,
 // and by then every script has loaded.
 
-const nutrition = { day: null, meals: [], editingId: null };
+// skipped: the dates you marked as missing food and chose to leave out (saved as "skippedDays").
+const nutrition = { day: null, meals: [], editingId: null, skipped: new Set() };
 
 const formatAmount = (value, decimals) => value.toLocaleString(undefined, { maximumFractionDigits: decimals });
 
@@ -22,6 +23,11 @@ async function loadMealDay(day) {
   renderNutrition();
 }
 
+async function loadSkippedDays() {
+  const saved = (await db.getMeta("skippedDays"))?.value;
+  nutrition.skipped = new Set(Array.isArray(saved) ? saved.filter(isValidISODate) : []);
+}
+
 // ---------- Rendering ----------
 function renderNutrition() {
   if (!nutrition.day) return; // nutrition hasn't started yet (see setupNutrition)
@@ -30,6 +36,15 @@ function renderNutrition() {
   $("n-next").disabled = nutrition.day >= todayISO(); // no logging meals in the future
   renderTotals(dailyTotals(nutrition.meals), dayTargets());
   renderMeals(nutrition.meals);
+  renderDayStatus();
+}
+
+// Under the meals: a way to say food is missing from this day, or, if you left the day out, Undo.
+function renderDayStatus() {
+  const skipped = nutrition.skipped.has(nutrition.day);
+  $("day-status").hidden = nutrition.meals.length === 0 && !skipped;
+  $("day-status-text").textContent = skipped ? "Food missing: left out of your maintenance estimate and averages." : "";
+  $("day-status-btn").textContent = skipped ? "Undo" : "Some food not logged?";
 }
 
 // "Sunday, November 22"
@@ -153,9 +168,9 @@ function renderMeals(meals) {
   $("meals-empty").hidden = meals.length > 0;
   meals.forEach((meal) => {
     list.append(listRow({
-      icon: "meal",
+      icon: meal.roughGuess ? "guess" : "meal",
       title: meal.description,
-      sub: [mealTime(meal), macroSummary(meal), meal.notes].filter(Boolean).join(" · "),
+      sub: [meal.roughGuess ? "Rough guess" : mealTime(meal), macroSummary(meal), meal.notes].filter(Boolean).join(" · "),
       meta: `${formatAmount(meal.calories, 0)} kcal`,
       open: () => openMealDialog(meal),
     }));
@@ -188,12 +203,47 @@ function readMealForm() {
   const raw = {
     id: existing ? existing.id : crypto.randomUUID(),
     createdAt: existing?.createdAt, // keep the original order when editing
+    roughGuess: existing?.roughGuess,
     date: $("m-date").value,
     description: $("m-description").value,
     notes: $("m-notes").value,
   };
   for (const n of NUTRIENTS) raw[n.key] = $(`m-${n.key}`).value;
   return validateMeal(raw, todayISO());
+}
+
+// ---------- Food you didn't log ----------
+function openMissingDialog() {
+  $("mf-kcal").value = "";
+  showError("missing-error", "");
+  $("missing-dialog").showModal();
+}
+
+// Save it as a meal of its own, with calories only. Like any meal, it counts everywhere.
+async function addRoughGuess() {
+  if ($("mf-kcal").validity.badInput) return showError("missing-error", "Enter a number of calories.");
+  const kcal = Number($("mf-kcal").value);
+  if ($("mf-kcal").value === "" || !(kcal > 0)) return showError("missing-error", "Enter a rough number of calories, or pick one above.");
+  const { meal, error } = validateMeal({
+    id: crypto.randomUUID(), date: nutrition.day, description: "Food not logged", calories: kcal, roughGuess: true,
+  }, todayISO());
+  if (error) return showError("missing-error", error);
+  await db.saveMeal(meal);
+  $("missing-dialog").close();
+  await mealsChanged();
+}
+
+async function setDaySkipped(day, skip) {
+  if (skip) nutrition.skipped.add(day); else nutrition.skipped.delete(day);
+  await db.saveMeta("skippedDays", [...nutrition.skipped].sort());
+  await mealsChanged();
+}
+
+// Redraw everything that uses meals: the day, Trends and the maintenance estimate.
+async function mealsChanged() {
+  await loadMealDay(nutrition.day);
+  await loadTrends();
+  await refreshInsights();
 }
 
 // ---------- Event listeners (attached once, from app.js startup) ----------
@@ -204,6 +254,28 @@ function setupNutrition() {
   $("n-next").addEventListener("click", () => loadMealDay(shiftDay(nutrition.day, 1)));
   $("add-meal-btn").addEventListener("click", () => openMealDialog(null));
   $("m-cancel").addEventListener("click", () => $("meal-dialog").close());
+
+  $("day-status-btn").addEventListener("click", () => {
+    if (nutrition.skipped.has(nutrition.day)) setDaySkipped(nutrition.day, false);
+    else openMissingDialog();
+  });
+  $("mf-quick").addEventListener("click", (event) => {
+    const kcal = event.target.closest("[data-kcal]")?.dataset.kcal;
+    if (kcal) { $("mf-kcal").value = kcal; showError("missing-error", ""); }
+  });
+  $("mf-cancel").addEventListener("click", () => $("missing-dialog").close());
+  $("mf-skip").addEventListener("click", async () => {
+    $("missing-dialog").close();
+    await setDaySkipped(nutrition.day, true);
+  });
+  $("missing-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    try {
+      await addRoughGuess();
+    } catch (err) {
+      showError("missing-error", "Couldn't save: " + err.message);
+    }
+  });
 
   $("meal-form").addEventListener("submit", async (event) => {
     event.preventDefault();

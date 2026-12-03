@@ -35,6 +35,7 @@ const ICON = {
   ruler: '<path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.4 2.4 0 0 1 0-3.4l2.6-2.6a2.4 2.4 0 0 1 3.4 0Z"/><path d="m14.5 12.5 2-2M11.5 9.5l2-2M8.5 6.5l2-2M17.5 15.5l2-2"/>',
   scale: '<rect x="3" y="3" width="18" height="18" rx="4"/><path d="M8 9a5 5 0 0 1 8 0"/><path d="M12 9l1.5-2"/>',
   chevron: '<path d="m9 6 6 6-6 6"/>',
+  guess: '<circle cx="12" cy="12" r="9"/><path d="M9.6 9.2a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.5"/><path d="M12 17h.01"/>',
 };
 const svgIcon = (name, cls = "i") => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICON[name]}</svg>`;
 
@@ -321,6 +322,7 @@ $("import-file").addEventListener("change", async (event) => {
     if (result) {
       state.goals = (await db.getGoals()) || null;
       await loadTargets(); // a backup can bring targets with it
+      await loadSkippedDays(); // and days marked as missing food
       await entriesChanged();
       await loadMealDay(nutrition.day);
       await loadTrends();
@@ -363,6 +365,7 @@ async function init() {
     setupTrends(); // and the Nutrition trends card's (see trends-view.js)
     setupTargets(); // and the eating targets dialog's (see targets-view.js)
     setupInsights(); // and the "Use measured maintenance" button's (see insights-view.js)
+    await loadSkippedDays();
     await loadMealDay(todayISO());
     await loadTargets();
     await loadTrends();

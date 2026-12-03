@@ -2,12 +2,13 @@
 
 // Version 1: entries + goals. Version 2 adds meals. Version 3 adds eating targets.
 // Version 4 adds body measurements. Version 5 adds your stats (for the TDEE setup).
-// Older files still import fine.
-const BACKUP_VERSION = 5;
+// Version 6 adds the days marked as missing food. Older files still import fine.
+const BACKUP_VERSION = 6;
 
 async function exportBackup() {
-  const [entries, goals, meals, targets, measurements, profile] = await Promise.all([
-    db.getEntries(), db.getGoals(), db.getAllMeals(), db.getMeta("targets"), db.getMeasurements(), db.getMeta("profile")]);
+  const [entries, goals, meals, targets, measurements, profile, skipped] = await Promise.all([
+    db.getEntries(), db.getGoals(), db.getAllMeals(), db.getMeta("targets"), db.getMeasurements(), db.getMeta("profile"),
+    db.getMeta("skippedDays")]);
   entries.sort((a, b) => a.date.localeCompare(b.date));
   measurements.sort((a, b) => a.date.localeCompare(b.date));
   meals.sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt));
@@ -21,6 +22,7 @@ async function exportBackup() {
     entries,
     meals,
     measurements,
+    skippedDays: skipped?.value ?? [],
   };
   const name = `weight-backup-${todayISO()}.json`;
   const file = new File([JSON.stringify(backup, null, 2)], name, { type: "application/json" });
@@ -97,7 +99,10 @@ function parseBackup(text) {
   const profile = data.profile ? validateProfile(data.profile, Number(todayISO().slice(0, 4))).profile ?? null : null;
   // Backups from before added sugar get its default limit, which depends on your stats' sex.
   const targets = data.targets ? validateTargets(withTargetDefaults(data.targets, profile)).settings ?? null : null;
-  return { entries, goals, meals, targets, measurements, profile };
+  // Version 1-5 backups have none. Anything that isn't a date is dropped.
+  const skippedDays = Array.isArray(data.skippedDays)
+    ? data.skippedDays.filter((d) => typeof d === "string" && isValidISODate(d)) : [];
+  return { entries, goals, meals, targets, measurements, profile, skippedDays };
 }
 
 // "1 set of measurements", "3 sets of measurements"
@@ -106,7 +111,7 @@ const measurementSets = (n) => `${n} ${n === 1 ? "set" : "sets"} of measurements
 // Merge a backup into the current data. Weigh-ins and measurements are matched by date, meals by id;
 // a match is replaced by the backup's version, everything else is added.
 async function importBackup(file) {
-  const { entries, goals, meals, targets, measurements, profile } = parseBackup(await file.text());
+  const { entries, goals, meals, targets, measurements, profile, skippedDays } = parseBackup(await file.text());
   const existingDates = new Set((await db.getEntries()).map((e) => e.date));
   const existingMeals = new Set((await db.getAllMeals()).map((m) => m.id));
   const existingMeasured = new Set((await db.getMeasurements()).map((m) => m.date));
@@ -125,6 +130,10 @@ async function importBackup(file) {
   if (goals && !(await db.getGoals())) await db.saveGoals(goals); // keep your current goals if you have them
   if (targets && !(await db.getMeta("targets"))) await db.saveMeta("targets", targets); // same for targets
   if (profile && !(await db.getMeta("profile"))) await db.saveMeta("profile", profile); // and your stats
+  if (skippedDays.length) { // days marked as missing food: both lists together
+    const current = (await db.getMeta("skippedDays"))?.value ?? [];
+    await db.saveMeta("skippedDays", [...new Set([...current, ...skippedDays])].sort());
+  }
   return { count: entries.length, mealCount: meals.length, measurementCount: measurements.length, replaced };
 }
 

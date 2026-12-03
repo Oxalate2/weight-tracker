@@ -51,6 +51,10 @@ function validateMeal(raw, today) {
       : new Date().toISOString(),
   };
 
+  // A rough guess at food you didn't log (see the "Some food not logged?" dialog). It counts
+  // like any meal; the flag only changes how it's shown.
+  if (raw.roughGuess === true) meal.roughGuess = true;
+
   for (const n of NUTRIENTS) {
     const value = toNumberOrNull(raw[n.key]);
     if (value === null) {
@@ -107,10 +111,11 @@ function dailySeries(meals, startISO, endISO, key) {
   return series;
 }
 
-// Average per day, counting only complete days: logged, fully recorded, and not `today`
-// (today isn't over yet). Returns { average, days }; average is null when days is 0.
-function averageOf(series, today) {
-  const complete = series.filter((p) => p.value !== null && !p.partial && p.date !== today);
+// Average per day, counting only complete days: logged, fully recorded, not marked as missing
+// food (`skipped`, a Set of dates) and not `today` (today isn't over yet).
+// Returns { average, days }; average is null when days is 0.
+function averageOf(series, today, skipped = new Set()) {
+  const complete = series.filter((p) => p.value !== null && !p.partial && p.date !== today && !skipped.has(p.date));
   if (complete.length === 0) return { average: null, days: 0 };
   return { average: complete.reduce((sum, p) => sum + p.value, 0) / complete.length, days: complete.length };
 }

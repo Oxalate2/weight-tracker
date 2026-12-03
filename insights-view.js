@@ -6,8 +6,12 @@
 async function refreshInsights() {
   try {
     const today = todayISO();
-    const meals = await db.getMealsBetween(shiftDay(today, -INSIGHT_DAYS), shiftDay(today, -1));
-    renderInsights(estimateMaintenance(state.entries, meals, today), weeklySummary(state.entries, meals, today, 4));
+    const all = await db.getMealsBetween(shiftDay(today, -INSIGHT_DAYS), shiftDay(today, -1));
+    // Days marked as missing food are left out, as if no meals were logged; weigh-ins still count.
+    const meals = all.filter((m) => !nutrition.skipped.has(m.date)); // nutrition-view.js
+    const est = estimateMaintenance(state.entries, meals, today);
+    est.skippedDays = new Set(all.filter((m) => nutrition.skipped.has(m.date)).map((m) => m.date)).size;
+    renderInsights(est, weeklySummary(state.entries, meals, today, 4));
   } catch (err) {
     console.error(err);
     $("i-detail").textContent = "Couldn't calculate this: " + err.message;
@@ -28,10 +32,12 @@ function renderInsights(est, weeks) {
     value.append(unit);
     $("i-detail").textContent =
       `Last ${INSIGHT_DAYS} days: you ate ${formatAmount(Math.round(est.avgIntake), 0)} kcal a day ` +
-      `(${plural(est.loggedDays, "day")} logged) and ${weightDirection(est.lbPerWeek)}.`;
+      `(${plural(est.loggedDays, "day")} logged) and ${weightDirection(est.lbPerWeek)}.` +
+      (est.skippedDays ? ` ${plural(est.skippedDays, "day")} with missing food left out.` : "");
   } else {
     value.textContent = "--";
-    $("i-detail").textContent = "Not enough data yet. To see an estimate, " + missingSteps(est) + ".";
+    $("i-detail").textContent = "Not enough data yet. To see an estimate, " + missingSteps(est) + "." +
+      (est.skippedDays ? ` (${plural(est.skippedDays, "day")} with missing food left out.)` : "");
   }
   renderWeeks(weeks);
 }

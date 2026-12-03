@@ -81,6 +81,10 @@
             <ul class="rows" id="meals"></ul>
             <p class="empty" id="meals-empty">No meals logged for this day.</p>
           </section>
+          <div class="day-status" id="day-status" hidden>
+            <p id="day-status-text"></p>
+            <button class="link" type="button" id="day-status-btn"></button>
+          </div>
         </div>
       </div>
     </div>
@@ -353,6 +357,25 @@
         <button class="btn" type="button" id="ms-cancel">Cancel</button>
         <button class="btn danger" type="button" id="ms-delete" hidden>Delete</button>
       </div>
+    </form>
+  </dialog>
+
+  <dialog id="missing-dialog">
+    <form id="missing-form" novalidate>
+      <h2>Food you didn't log</h2>
+      <p class="dialog-help">A rough guess keeps this day in your maintenance estimate. Even a loose guess is closer than counting only what you logged.</p>
+      <div class="quick" id="mf-quick">
+        <button class="chip" type="button" data-kcal="300">+300</button>
+        <button class="chip" type="button" data-kcal="700">+700</button>
+        <button class="chip" type="button" data-kcal="1200">+1,200</button>
+      </div>
+      <label>Rough guess (kcal) <input type="number" id="mf-kcal" inputmode="numeric" min="1" step="10"></label>
+      <p class="error" id="missing-error" role="alert" hidden></p>
+      <div class="actions">
+        <button class="btn primary" type="submit">Add guess</button>
+        <button class="btn" type="button" id="mf-cancel">Cancel</button>
+      </div>
+      <p class="skip-instead">Can't guess? <button class="link" type="button" id="mf-skip">Leave this day out</button></p>
     </form>
   </dialog>
 
