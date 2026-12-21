@@ -251,12 +251,15 @@ $("goals-form").addEventListener("submit", async (event) => {
 // ---------- Tabs ----------
 function showTab(name) {
   state.tab = name;
+  // Scroll to the top before swapping panels. On iPhone, a page that gets shorter while
+  // scrolled (a long tab -> Settings) leaves the fixed tab bar drawn too high.
+  window.scrollTo(0, 0);
   document.querySelectorAll("[data-panel]").forEach((p) => (p.hidden = p.dataset.panel !== name));
   document.querySelectorAll("#tabbar .tab").forEach((t) => {
     if (t.dataset.tab === name) t.setAttribute("aria-current", "page");
     else t.removeAttribute("aria-current");
   });
-  window.scrollTo(0, 0);
+  moveTabIndicator();
   drawVisibleChart();
 }
 
@@ -274,6 +277,67 @@ $("tabbar").addEventListener("click", (event) => {
   const tab = event.target.closest(".tab");
   if (tab) showTab(tab.dataset.tab);
 });
+
+// ---------- Tab bar indicator ----------
+// The highlight behind the current tab slides between tabs. On phones you can also drag it:
+// put a finger on the bar, slide to another tab and let go to switch there.
+const tabs = () => [...document.querySelectorAll("#tabbar .tab")];
+
+// Put the highlight over `tab` (default: the current one), or at `x` px while dragging.
+function moveTabIndicator(tab = document.querySelector("#tabbar .tab[aria-current]"), x) {
+  const indicator = $("tab-indicator");
+  if (!tab) return;
+  const left = x ?? tab.offsetLeft;
+  indicator.style.width = tab.offsetWidth + "px";
+  indicator.style.height = tab.offsetHeight + "px";
+  indicator.style.transform = `translate(${left}px, ${tab.offsetTop}px)`;
+}
+
+// The tab under a point along the bar, clamped to the first and last.
+function tabAt(clientX) {
+  const all = tabs();
+  return all.find((t) => clientX < t.getBoundingClientRect().right) ?? all.at(-1);
+}
+
+const phoneTabBar = window.matchMedia("(max-width: 899px)");
+let tabDrag = null; // { pointerId, startX, moved, over } while a finger is on the bar
+
+$("tabbar").addEventListener("pointerdown", (event) => {
+  if (!phoneTabBar.matches || event.button !== 0) return;
+  tabDrag = { pointerId: event.pointerId, startX: event.clientX, moved: false, over: tabAt(event.clientX) };
+});
+$("tabbar").addEventListener("pointermove", (event) => {
+  if (!tabDrag || event.pointerId !== tabDrag.pointerId) return;
+  if (!tabDrag.moved && Math.abs(event.clientX - tabDrag.startX) < 8) return; // still a tap
+  if (!tabDrag.moved) {
+    tabDrag.moved = true;
+    try { $("tabbar").setPointerCapture(event.pointerId); } catch { /* the drag still works without it */ }
+    $("tabbar").classList.add("dragging");
+  }
+  // The highlight follows your finger, centered under it and kept inside the bar.
+  const bar = $("tabbar");
+  const first = tabs()[0], last = tabs().at(-1);
+  const width = tabDrag.over.offsetWidth;
+  const x = event.clientX - bar.getBoundingClientRect().left - width / 2;
+  const clamped = Math.min(Math.max(x, first.offsetLeft), last.offsetLeft + last.offsetWidth - width);
+  tabDrag.over = tabAt(event.clientX);
+  tabs().forEach((t) => t.classList.toggle("is-over", t === tabDrag.over));
+  moveTabIndicator(tabDrag.over, clamped);
+});
+function endTabDrag(event, cancelled) {
+  if (!tabDrag || event.pointerId !== tabDrag.pointerId) return;
+  const { moved, over } = tabDrag;
+  tabDrag = null;
+  $("tabbar").classList.remove("dragging");
+  tabs().forEach((t) => t.classList.remove("is-over"));
+  if (!moved) return; // a plain tap: the click handler switches tabs
+  if (!cancelled && over) showTab(over.dataset.tab);
+  else moveTabIndicator(); // slide back to the current tab
+}
+$("tabbar").addEventListener("pointerup", (event) => endTabDrag(event, false));
+$("tabbar").addEventListener("pointercancel", (event) => endTabDrag(event, true));
+// Tabs change width when the layout does (phone <-> wide screen, rotating the phone).
+window.addEventListener("resize", () => moveTabIndicator());
 
 // ---------- Range chips ----------
 $("ranges").addEventListener("click", (event) => {
